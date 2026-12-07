@@ -21,6 +21,19 @@ Laravel is a web application framework with expressive, elegant syntax. We belie
 
 Laravel is accessible, powerful, and provides tools required for large, robust applications.
 
+## Telegram bot setup
+
+This application is an API-only Laravel backend that receives Telegram updates through a webhook.
+
+1. Create a bot with [@BotFather](https://t.me/BotFather) and set the token as `TELEGRAM_BOT_TOKEN` in `.env`.
+2. Set a public HTTPS URL ending in `/api/telegram/webhook` as `TELEGRAM_WEBHOOK_URL`.
+3. Set a random `TELEGRAM_WEBHOOK_SECRET`. It is registered with Telegram and verified on every incoming request.
+4. Register the webhook: `php artisan telegram:set-webhook`.
+5. Inspect or remove it with `php artisan telegram:webhook --info` / `php artisan telegram:webhook --remove`.
+
+The webhook endpoint is `POST /api/telegram/webhook` (`App\Http\Controllers\Api\TelegramWebhookController`).
+Bot commands live in `app/Telegram/Commands` and are registered per bot in `config/telegram.php`.
+
 ## Learning Laravel
 
 Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
