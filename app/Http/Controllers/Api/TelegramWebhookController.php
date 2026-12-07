@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\TelegramGuestRecorder;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
@@ -18,6 +19,11 @@ use Throwable;
  */
 final class TelegramWebhookController extends Controller
 {
+  public function __construct(
+    private readonly TelegramGuestRecorder $guests,
+  ) {
+  }
+
   /**
    * Handle an incoming Telegram webhook update.
    */
@@ -28,6 +34,15 @@ final class TelegramWebhookController extends Controller
     // When a secret is configured, Telegram must echo it back in this header.
     if ($secret !== '' && ! hash_equals($secret, (string) $request->header('X-Telegram-Bot-Api-Secret-Token'))) {
       abort(403, 'Invalid Telegram webhook secret.');
+    }
+
+    // Store every update before handling it so failed commands are still recorded.
+    try {
+      $this->guests->record($request->all());
+    } catch (Throwable $exception) {
+      Log::error('Unable to record the incoming Telegram guest.', [
+        'exception' => $exception,
+      ]);
     }
 
     try {

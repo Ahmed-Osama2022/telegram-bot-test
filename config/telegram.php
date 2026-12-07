@@ -1,5 +1,6 @@
 <?php
 
+use App\Telegram\Commands\ListUsersCommand;
 use App\Telegram\Commands\StartCommand;
 use Telegram\Bot\Commands\HelpCommand;
 
@@ -42,6 +43,7 @@ return [
             'allowed_updates' => null,
             'commands' => [
                 StartCommand::class,
+                ListUsersCommand::class,
             ],
         ],
 
