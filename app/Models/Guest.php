@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * A Telegram user (or chat) that has interacted with the bot.
@@ -19,19 +20,11 @@ class Guest extends Model
    */
   protected $fillable = [
     'telegram_id',
-    'chat_id',
     'username',
     'first_name',
     'last_name',
     'language_code',
     'is_bot',
-    'chat_type',
-    'update_type',
-    'last_message',
-    'payload',
-    'updates_count',
-    'first_seen_at',
-    'last_seen_at',
   ];
 
   /**
@@ -43,12 +36,15 @@ class Guest extends Model
   {
     return [
       'telegram_id' => 'integer',
-      'chat_id' => 'integer',
       'is_bot' => 'boolean',
-      'payload' => 'array',
-      'updates_count' => 'integer',
-      'first_seen_at' => 'datetime',
-      'last_seen_at' => 'datetime',
     ];
+  }
+
+  /**
+   * Every update/message received from this guest, oldest first.
+   */
+  public function messages(): HasMany
+  {
+    return $this->hasMany(GuestMessage::class);
   }
 }

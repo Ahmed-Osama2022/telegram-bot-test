@@ -3,9 +3,11 @@
 namespace App\Services;
 
 use App\Models\Guest;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 
 /**
- * Persists every incoming Telegram update as a guest record.
+ * Persists every incoming Telegram update as a guest record plus a message.
  *
  * Telegram places the sender and chat details in different keys depending on
  * the update type (message, callback query, inline query, ...), so the
@@ -40,7 +42,35 @@ final class TelegramGuestRecorder
   ];
 
   /**
-   * Store the incoming update on the matching guest record.
+   * Message keys used to label the kind of content that was sent.
+   *
+   * @var list<string>
+   */
+  private const MESSAGE_TYPES = [
+    'text',
+    'photo',
+    'video',
+    'audio',
+    'voice',
+    'document',
+    'sticker',
+    'animation',
+    'video_note',
+    'contact',
+    'location',
+    'venue',
+    'poll',
+    'dice',
+    'game',
+    'invoice',
+    'successful_payment',
+    'new_chat_members',
+    'left_chat_member',
+    'pinned_message',
+  ];
+
+  /**
+   * Store the incoming update on the matching guest and append its message.
    *
    * Returns null when the update has no sender or chat id to key the record on.
    *
@@ -66,32 +96,58 @@ final class TelegramGuestRecorder
       return null;
     }
 
-    $guest = Guest::query()->firstOrNew(['telegram_id' => (int) $telegramId]);
+    // Keep the guest identity row and append the request to its message history.
+    return DB::transaction(function () use ($update, $updateType, $data, $sender, $chat, $telegramId): Guest {
+      $guest = Guest::query()->updateOrCreate(
+        ['telegram_id' => (int) $telegramId],
+        [
+          'username' => $sender['username'] ?? null,
+          'first_name' => $sender['first_name'] ?? null,
+          'last_name' => $sender['last_name'] ?? null,
+          'language_code' => $sender['language_code'] ?? null,
+          'is_bot' => (bool) ($sender['is_bot'] ?? false),
+        ],
+      );
 
-    // Only stamp first_seen_at when the guest is seen for the first time.
-    if (! $guest->exists) {
-      $guest->first_seen_at = now();
-      $guest->updates_count = 0;
+      $this->storeMessage($guest, $update, $updateType, $data, $chat);
+
+      return $guest;
+    });
+  }
+
+  /**
+   * Append the update to the guest's message history.
+   *
+   * Updates are keyed by Telegram's update_id so retried webhook deliveries
+   * update the existing row instead of creating duplicates.
+   *
+   * @param  array<string, mixed>  $update
+   * @param  array<string, mixed>  $data
+   * @param  array<string, mixed>|null  $chat
+   */
+  private function storeMessage(Guest $guest, array $update, string $updateType, array $data, ?array $chat): void
+  {
+    $attributes = [
+      'update_type' => $updateType,
+      'telegram_message_id' => $data['message_id'] ?? ($data['message']['message_id'] ?? null),
+      'chat_id' => $chat['id'] ?? null,
+      'message_type' => $this->messageType($data),
+      'text' => $this->lastMessage($updateType, $data),
+      'payload' => $update,
+      'sent_at' => $this->sentAt($data),
+    ];
+
+    if (isset($update['update_id'])) {
+      $guest->messages()->updateOrCreate(
+        ['telegram_update_id' => (int) $update['update_id']],
+        $attributes,
+      );
+
+      return;
     }
 
-    $guest->fill([
-      'chat_id' => $chat['id'] ?? null,
-      'username' => $sender['username'] ?? null,
-      'first_name' => $sender['first_name'] ?? null,
-      'last_name' => $sender['last_name'] ?? null,
-      'language_code' => $sender['language_code'] ?? null,
-      'is_bot' => (bool) ($sender['is_bot'] ?? false),
-      'chat_type' => $chat['type'] ?? null,
-      'update_type' => $updateType,
-      'last_message' => $this->lastMessage($updateType, $data),
-      'payload' => $update,
-      'updates_count' => (int) $guest->updates_count + 1,
-      'last_seen_at' => now(),
-    ]);
-
-    $guest->save();
-
-    return $guest;
+    // Updates without an update_id cannot de-duplicate, so always insert them.
+    $guest->messages()->create($attributes);
   }
 
   /**
@@ -129,6 +185,38 @@ final class TelegramGuestRecorder
     $sender = $data['from'] ?? $data['user'] ?? null;
 
     return is_array($sender) ? $sender : [];
+  }
+
+  /**
+   * Label the content type of a message (text, photo, document, ...).
+   *
+   * @param  array<string, mixed>  $data
+   */
+  private function messageType(array $data): ?string
+  {
+    foreach (self::MESSAGE_TYPES as $type) {
+      if (array_key_exists($type, $data)) {
+        return $type;
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Resolve the date Telegram attached to the message.
+   *
+   * @param  array<string, mixed>  $data
+   */
+  private function sentAt(array $data): ?CarbonImmutable
+  {
+    $timestamp = $data['date'] ?? ($data['message']['date'] ?? null);
+
+    if (! is_numeric($timestamp)) {
+      return null;
+    }
+
+    return CarbonImmutable::createFromTimestamp((int) $timestamp);
   }
 
   /**
